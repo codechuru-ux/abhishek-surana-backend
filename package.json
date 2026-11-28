@@ -1,0 +1,43 @@
+{
+  "name": "district-admin-backend",
+  "version": "1.0.0",
+  "description": "API for the personal website of Abhishek Surana, IAS",
+  "main": "src/server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "lint": "eslint --ext .js,.mjs src tests scripts",
+    "test": "node --test --test-concurrency=1 tests/*.test.js",
+    "seed:admin": "node src/seed/seedAdmin.js",
+    "format": "prettier --write src tests",
+    "format:check": "prettier --check src tests",
+    "db:indexes": "node src/seed/ensureIndexes.js",
+    "test:cloudinary": "node scripts/test-cloudinary.mjs"
+  },
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "cloudinary": "^2.11.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "express-rate-limit": "^7.2.0",
+    "helmet": "^7.1.0",
+    "mongoose": "^8.3.1",
+    "morgan": "^1.10.0",
+    "multer": "^2.5.0",
+    "slugify": "^1.6.6",
+    "winston": "^3.13.0",
+    "zod": "^3.22.4"
+  },
+  "devDependencies": {
+    "eslint": "^8.57.0",
+    "mongodb-memory-server": "^11.3.0",
+    "nodemon": "^3.1.0",
+    "prettier": "^3.10.1",
+    "supertest": "^7.3.1"
+  },
+  "engines": {
+    "node": ">=20.10.0"
+  }
+}
