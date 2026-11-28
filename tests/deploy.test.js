@@ -206,3 +206,115 @@ test("a Cloudinary display name instead of the cloud name is detected without pr
   const good = await check({ CLOUDINARY_CLOUD_NAME: "dx7abc123" });
   assert.equal(JSON.parse(good.stdout), null);
 });
+
+/* The production layout: website on Vercel, API on Render, so every admin request is cross-site. */
+const RENDER_SPLIT = {
+  RENDER: "true",
+  RENDER_EXTERNAL_URL: "https://abhishek-surana-backend-rg6l.onrender.com",
+  FRONTEND_URL: "https://abhishek-surana.vercel.app",
+  NODE_ENV: "development",
+};
+
+test("Vercel website + Render API: the session cookie is SameSite=None, Secure and Partitioned", async () => {
+  const res = await loadEnv(RENDER_SPLIT);
+  assert.equal(res.status, 0, res.stderr);
+  const { cookie } = JSON.parse(res.stdout);
+  assert.equal(cookie.crossSite, true);
+  assert.equal(cookie.sameSite, "none");
+  assert.equal(cookie.secure, true);
+  assert.equal(cookie.partitioned, true);
+  assert.equal(cookie.name, "__Host-admin_session");
+});
+
+test("an explicit Lax setting on a cross-site deployment is kept but warned about", async () => {
+  const res = await loadEnv({ ...RENDER_SPLIT, COOKIE_SAMESITE: "lax" });
+  assert.equal(JSON.parse(res.stdout).cookie.sameSite, "lax");
+  assert.match(res.stderr, /different sites: browsers will not send the admin session cookie/);
+});
+
+test("website and API under one domain keep SameSite=Lax", async () => {
+  const { cookie } = JSON.parse(
+    (
+      await loadEnv({
+        PUBLIC_API_URL: "https://api.abhisheksurana.in",
+        FRONTEND_URL: "https://www.abhisheksurana.in",
+      })
+    ).stdout
+  );
+  assert.equal(cookie.crossSite, false);
+  assert.equal(cookie.sameSite, "lax");
+  assert.equal(cookie.partitioned, false);
+});
+
+test("two subdomains of a shared host (vercel.app) are different sites", async () => {
+  const { cookie } = JSON.parse(
+    (await loadEnv({ PUBLIC_API_URL: "https://api-x.vercel.app", FRONTEND_URL: "https://site-x.vercel.app" }))
+      .stdout
+  );
+  assert.equal(cookie.crossSite, true);
+  assert.equal(cookie.sameSite, "none");
+});
+
+test("on the Render layout a browser-style sign-in stays signed in, and logout ends it", async () => {
+  const port = 5900 + Math.floor(Math.random() * 90);
+  const base = `http://127.0.0.1:${port}/api`;
+  const origin = RENDER_SPLIT.FRONTEND_URL;
+  const server = await startServer(port, { ...RENDER_SPLIT, MONGODB_URI: mongo.getUri("render-split") });
+  try {
+    const login = await fetch(`${base}/admin/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: origin },
+      body: JSON.stringify({ email: "first@example.com", password: "First-pass-123" }),
+    });
+    assert.equal(login.status, 200);
+    assert.equal(login.headers.get("access-control-allow-origin"), origin);
+    assert.equal(login.headers.get("access-control-allow-credentials"), "true");
+    const setCookie = login.headers.get("set-cookie");
+    assert.match(setCookie, /^__Host-admin_session=[A-Za-z0-9_-]{43};/);
+    for (const flag of [/; HttpOnly/i, /; Secure/i, /; SameSite=None/i, /; Partitioned/i, /; Path=\//i]) {
+      assert.match(setCookie, flag);
+    }
+    assert.doesNotMatch(setCookie, /Domain=/i);
+    const cookie = setCookie.split(";")[0];
+    const { csrfToken } = (await login.json()).data;
+
+    // What the dashboard does next, and again after a refresh.
+    for (let i = 0; i < 2; i++) {
+      const me = await fetch(`${base}/admin/me`, { headers: { Cookie: cookie, Origin: origin } });
+      assert.equal(me.status, 200);
+    }
+    const write = await fetch(`${base}/admin/settings`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: cookie,
+        Origin: origin,
+        "X-CSRF-Token": csrfToken,
+      },
+      body: JSON.stringify({ theme: "light" }),
+    });
+    assert.equal(write.status, 200);
+    const health = await (await fetch(`${base}/health`)).json();
+    assert.deepEqual(health.data.adminCookie, {
+      sameSite: "none",
+      secure: true,
+      partitioned: true,
+      crossSite: true,
+    });
+
+    const logout = await fetch(`${base}/admin/logout`, {
+      method: "POST",
+      headers: { Cookie: cookie, Origin: origin, "X-CSRF-Token": csrfToken },
+    });
+    assert.equal(logout.status, 200);
+    assert.match(logout.headers.get("set-cookie"), /__Host-admin_session=;.*Partitioned/i);
+    assert.equal((await fetch(`${base}/admin/me`, { headers: { Cookie: cookie } })).status, 401);
+    assert.equal(
+      (await fetch(`${base}/admin/me`, { headers: { Cookie: "__Host-admin_session=" + "x".repeat(43) } }))
+        .status,
+      401
+    );
+  } finally {
+    await stopServer(server);
+  }
+});

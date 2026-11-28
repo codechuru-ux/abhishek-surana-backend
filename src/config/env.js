@@ -44,10 +44,14 @@ const envSchema = z
     /* How long an admin stays signed in, in hours. */
     SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(168),
     /*
-     * "lax" when the website and the API share a site (same domain, or the API
-     * proxied through the frontend); "none" only when they are on different sites.
+     * Leave unset to choose automatically: "none" (with Secure and Partitioned)
+     * when the website and the API are on different sites (e.g. *.vercel.app
+     * calling *.onrender.com), otherwise "lax". Set it only to override that.
      */
-    COOKIE_SAMESITE: z.enum(["lax", "strict", "none"]).default("lax"),
+    COOKIE_SAMESITE: z.enum(["lax", "strict", "none"]).optional(),
+    /* The API's own public address; on Render it is read from RENDER_EXTERNAL_URL. */
+    PUBLIC_API_URL: z.string().url().optional(),
+    RENDER_EXTERNAL_URL: z.string().url().optional(),
     FRONTEND_URL: origins,
     CLOUDINARY_CLOUD_NAME: z.string().min(1, "CLOUDINARY_CLOUD_NAME is required"),
     CLOUDINARY_API_KEY: z.string().min(1, "CLOUDINARY_API_KEY is required"),
@@ -90,10 +94,56 @@ if (!parsedEnv.success) {
 const { FRONTEND_URL, ...values } = parsedEnv.data;
 
 /*
- * Secure everywhere except plain-http local development and tests. "__Host-"
- * makes the browser refuse the cookie unless it is Secure, host-only and Path=/.
+ * Public suffixes where every subdomain is a separate site (a browser treats
+ * a.vercel.app and b.vercel.app as two sites). Elsewhere the last two labels
+ * are the site (api.example.com and www.example.com share example.com).
  */
-const secureCookie = values.NODE_ENV === "production" || values.COOKIE_SAMESITE === "none";
+const SHARED_SUFFIXES = [
+  "vercel.app",
+  "onrender.com",
+  "netlify.app",
+  "herokuapp.com",
+  "github.io",
+  "pages.dev",
+  "web.app",
+  "firebaseapp.com",
+  "fly.dev",
+  "railway.app",
+  "up.railway.app",
+  "azurewebsites.net",
+  "cloudfront.net",
+];
+const siteOf = (hostname) => {
+  const host = hostname.toLowerCase();
+  if (host === "localhost" || /^\d+(?:\.\d+){3}$/.test(host) || host.startsWith("[")) return host;
+  const shared = SHARED_SUFFIXES.find((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+  const labels = host.split(".");
+  return shared ? labels.slice(-(shared.split(".").length + 1)).join(".") : labels.slice(-2).join(".");
+};
+
+const apiAddress = values.PUBLIC_API_URL || values.RENDER_EXTERNAL_URL;
+const apiSite = apiAddress ? siteOf(new URL(apiAddress).hostname) : null;
+/* True when some allowed website origin is on another site than the API, so its requests are cross-site. */
+const crossSite =
+  Boolean(apiSite) && FRONTEND_URL.some((origin) => siteOf(new URL(origin).hostname) !== apiSite);
+
+const sameSite = values.COOKIE_SAMESITE ?? (crossSite ? "none" : "lax");
+if (crossSite && sameSite !== "none") {
+  console.warn(
+    `[config] COOKIE_SAMESITE=${sameSite}, but the website (${FRONTEND_URL.join(", ")}) and the API (${apiSite}) ` +
+      "are on different sites: browsers will not send the admin session cookie and every sign-in will end at once. " +
+      "Remove COOKIE_SAMESITE (or set it to none), or serve the API under the website's own domain."
+  );
+}
+
+/*
+ * Secure everywhere except plain-http local development and tests (Render is
+ * always https). "__Host-" makes the browser refuse the cookie unless it is
+ * Secure, host-only and Path=/. A cross-site cookie is also Partitioned
+ * (CHIPS): browsers that block third-party cookies still keep it, scoped to
+ * the website that made the request.
+ */
+const secureCookie = values.NODE_ENV === "production" || values.RENDER || sameSite === "none";
 
 export const env = {
   ...values,
@@ -102,7 +152,9 @@ export const env = {
   SESSION_COOKIE: {
     name: secureCookie ? "__Host-admin_session" : "admin_session",
     secure: secureCookie,
-    sameSite: values.COOKIE_SAMESITE,
+    sameSite,
+    partitioned: sameSite === "none",
+    crossSite,
     maxAgeMs: values.SESSION_TTL_HOURS * 60 * 60 * 1000,
   },
 };

@@ -16,8 +16,8 @@ const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 export class SessionService {
   static cookieOptions() {
-    const { secure, sameSite, maxAgeMs } = env.SESSION_COOKIE;
-    return { httpOnly: true, secure, sameSite, path: "/", maxAge: maxAgeMs };
+    const { secure, sameSite, partitioned, maxAgeMs } = env.SESSION_COOKIE;
+    return { httpOnly: true, secure, sameSite, partitioned, path: "/", maxAge: maxAgeMs };
   }
 
   /* Reads the session cookie from the raw header; no cookie parser is needed for one value. */

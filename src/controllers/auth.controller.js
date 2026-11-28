@@ -6,8 +6,9 @@ import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
 const clearCookie = (res) => {
-  const { httpOnly, secure, sameSite, path } = SessionService.cookieOptions();
-  res.clearCookie(env.SESSION_COOKIE.name, { httpOnly, secure, sameSite, path });
+  // The same attributes as when it was set (Partitioned included), or the browser keeps it.
+  const { httpOnly, secure, sameSite, partitioned, path } = SessionService.cookieOptions();
+  res.clearCookie(env.SESSION_COOKIE.name, { httpOnly, secure, sameSite, partitioned, path });
 };
 
 export class AuthController {

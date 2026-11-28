@@ -57,8 +57,8 @@ npm run seed:admin -- --reset-password   # lost password: set it to ADMIN_PASSWO
 - `SESSION_SECRET`: at least 32 random characters (`openssl rand -hex 48`). `JWT_SECRET` is still
   read if it is not set.
 - `FRONTEND_URL`: the website origin(s), comma separated.
-- `COOKIE_SAMESITE`: `lax` (default) when the website proxies `/api` to this server
-  (recommended); `none` only when the website and the API are on different sites.
+- `COOKIE_SAMESITE`: leave unset. Cross-site deployments (Vercel website + Render API) then get a
+  `SameSite=None; Secure; Partitioned` cookie automatically; `GET /api/health` shows `adminCookie`.
 - `TRUST_PROXY`: not used on Render, where proxies are recognised by address; required elsewhere
   (`0` for none, `1` for a single reverse proxy).
 - First admin: set `ADMIN_EMAIL` / `ADMIN_PASSWORD`. The account is created on start only while no

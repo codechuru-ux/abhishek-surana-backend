@@ -15,6 +15,13 @@ router.get("/health", (req, res) => {
     database: dbStatus,
     // "ok" | "unchecked" | "misconfigured" | "rejected" | "unreachable" (no secrets, no reason text).
     imageStorage: MediaService.connectionStatus().status,
+    // How the admin session cookie is sent (no values, nothing secret).
+    adminCookie: {
+      sameSite: env.SESSION_COOKIE.sameSite,
+      secure: env.SESSION_COOKIE.secure,
+      partitioned: env.SESSION_COOKIE.partitioned,
+      crossSite: env.SESSION_COOKIE.crossSite,
+    },
     uptimeSeconds: Math.floor(process.uptime()),
   };
 
