@@ -226,10 +226,12 @@ test("Vercel website + Render API: the session cookie is SameSite=None, Secure a
   assert.equal(cookie.name, "__Host-admin_session");
 });
 
-test("an explicit Lax setting on a cross-site deployment is kept but warned about", async () => {
+test("a leftover COOKIE_SAMESITE=lax on the Render layout is overridden to None and reported", async () => {
   const res = await loadEnv({ ...RENDER_SPLIT, COOKIE_SAMESITE: "lax" });
-  assert.equal(JSON.parse(res.stdout).cookie.sameSite, "lax");
-  assert.match(res.stderr, /different sites: browsers will not send the admin session cookie/);
+  const { cookie } = JSON.parse(res.stdout);
+  assert.equal(cookie.sameSite, "none");
+  assert.equal(cookie.partitioned, true);
+  assert.match(res.stderr, /COOKIE_SAMESITE=lax is ignored/);
 });
 
 test("website and API under one domain keep SameSite=Lax", async () => {
@@ -259,7 +261,12 @@ test("on the Render layout a browser-style sign-in stays signed in, and logout e
   const port = 5900 + Math.floor(Math.random() * 90);
   const base = `http://127.0.0.1:${port}/api`;
   const origin = RENDER_SPLIT.FRONTEND_URL;
-  const server = await startServer(port, { ...RENDER_SPLIT, MONGODB_URI: mongo.getUri("render-split") });
+  // COOKIE_SAMESITE=lax as it is set on Render today.
+  const server = await startServer(port, {
+    ...RENDER_SPLIT,
+    COOKIE_SAMESITE: "lax",
+    MONGODB_URI: mongo.getUri("render-split"),
+  });
   try {
     const login = await fetch(`${base}/admin/login`, {
       method: "POST",

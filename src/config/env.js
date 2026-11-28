@@ -127,12 +127,18 @@ const apiSite = apiAddress ? siteOf(new URL(apiAddress).hostname) : null;
 const crossSite =
   Boolean(apiSite) && FRONTEND_URL.some((origin) => siteOf(new URL(origin).hostname) !== apiSite);
 
-const sameSite = values.COOKIE_SAMESITE ?? (crossSite ? "none" : "lax");
-if (crossSite && sameSite !== "none") {
+/*
+ * On a cross-site deployment only SameSite=None works: with Lax or Strict the
+ * browser never sends the cookie on the website's API requests, so every
+ * sign-in ends at the next request. A leftover COOKIE_SAMESITE=lax is
+ * therefore overridden there (and reported), not obeyed.
+ */
+const sameSite = crossSite ? "none" : (values.COOKIE_SAMESITE ?? "lax");
+if (crossSite && values.COOKIE_SAMESITE && values.COOKIE_SAMESITE !== "none") {
   console.warn(
-    `[config] COOKIE_SAMESITE=${sameSite}, but the website (${FRONTEND_URL.join(", ")}) and the API (${apiSite}) ` +
-      "are on different sites: browsers will not send the admin session cookie and every sign-in will end at once. " +
-      "Remove COOKIE_SAMESITE (or set it to none), or serve the API under the website's own domain."
+    `[config] COOKIE_SAMESITE=${values.COOKIE_SAMESITE} is ignored: the website (${FRONTEND_URL.join(", ")}) and ` +
+      `the API (${apiSite}) are on different sites, where the admin session cookie must be SameSite=None. ` +
+      "Remove COOKIE_SAMESITE from the environment."
   );
 }
 
